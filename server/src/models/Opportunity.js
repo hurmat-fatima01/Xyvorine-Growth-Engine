@@ -65,6 +65,11 @@ const opportunitySchema = new mongoose.Schema(
 
     lastSeenAt: { type: Date, required: true },
     detailsFetchedAt: Date,
+
+    // Used for matching and natural-language search; see services/embedding.service.js.
+    embedding: { type: [Number], default: undefined, select: false },
+    embeddingHash: { type: String, select: false },
+    embeddedAt: Date,
   },
   { timestamps: true },
 )
@@ -91,6 +96,8 @@ opportunitySchema.index(
   },
 )
 
-opportunitySchema.plugin(toJSONPlugin, { hide: ['descriptionUrl'] })
+opportunitySchema.plugin(toJSONPlugin, {
+  hide: ['descriptionUrl', 'embedding', 'embeddingHash', 'embeddedAt'],
+})
 
 export const Opportunity = mongoose.model('Opportunity', opportunitySchema)

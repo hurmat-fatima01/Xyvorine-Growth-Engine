@@ -1,7 +1,7 @@
 import mongoose from 'mongoose'
 import { toJSONPlugin } from './plugins/toJSON.js'
 
-export const AI_OPERATIONS = ['analysis', 'chat']
+export const AI_OPERATIONS = ['analysis', 'chat', 'fit', 'plan', 'embedding', 'search']
 
 const modelUsageSchema = new mongoose.Schema(
   {
@@ -15,7 +15,8 @@ const modelUsageSchema = new mongoose.Schema(
 
 const aiUsageSchema = new mongoose.Schema(
   {
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    // Empty for background work such as embedding newly synced opportunities.
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     opportunity: { type: mongoose.Schema.Types.ObjectId, ref: 'Opportunity' },
     operation: { type: String, enum: AI_OPERATIONS, required: true },
     status: { type: String, enum: ['succeeded', 'failed'], required: true },

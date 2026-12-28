@@ -54,7 +54,7 @@ export function toAiOpportunity(opportunity) {
   }
 }
 
-function toAiProfile(profile) {
+export function toAiProfile(profile) {
   if (!profile) return undefined
   const { businessName, industry, description, productsAndServices, capabilities } = profile
   return {
@@ -71,7 +71,7 @@ function toAiProfile(profile) {
   }
 }
 
-async function tracked(operation, { userId, opportunityId }, run) {
+export async function tracked(operation, { userId, opportunityId }, run) {
   const startedAt = Date.now()
   try {
     const data = await run()

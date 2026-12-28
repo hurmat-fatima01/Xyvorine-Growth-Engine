@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { opportunitiesApi } from '../api/opportunities.js'
+import ActionPlanPanel from '../components/opportunities/ActionPlanPanel.jsx'
 import AnalysisPanel from '../components/opportunities/AnalysisPanel.jsx'
 import AssistantPanel from '../components/opportunities/AssistantPanel.jsx'
+import FitPanel from '../components/opportunities/FitPanel.jsx'
 import {
   DeadlineText,
   StatusBadge,
@@ -116,7 +118,9 @@ export default function OpportunityDetailPage() {
         </dl>
       </Card>
 
+      <FitPanel key={`fit-${o.id}`} opportunityId={o.id} />
       <AnalysisPanel key={`analysis-${o.id}`} opportunityId={o.id} />
+      <ActionPlanPanel key={`plan-${o.id}`} opportunityId={o.id} />
       <AssistantPanel key={`assistant-${o.id}`} opportunityId={o.id} />
 
       <Card title="Description">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { opportunitiesApi } from '../api/opportunities.js'
 import OpportunityCard from '../components/opportunities/OpportunityCard.jsx'
 import PageHeader from '../components/PageHeader.jsx'
@@ -48,6 +48,19 @@ const SORT_OPTIONS = [
   { value: 'deadline', label: 'Closing soonest' },
   { value: 'newest', label: 'Newest' },
 ]
+
+function rankingNote(data, forProfile) {
+  if (data.searchMode === 'semantic') {
+    return 'Ranked by how closely each listing fits your business profile. Match levels are guidance, not an eligibility decision.'
+  }
+  if (forProfile && data.searchMode === 'keyword') {
+    return 'Ranked using keywords from your business profile. Match levels are guidance, not an eligibility decision.'
+  }
+  if (data.searchMode === 'hybrid') {
+    return 'Includes listings that match the meaning of your search, not only its exact words.'
+  }
+  return null
+}
 
 function readFilters(searchParams) {
   return Object.fromEntries(FILTER_KEYS.map((key) => [key, searchParams.get(key) ?? '']))
@@ -142,7 +155,7 @@ export default function OpportunitiesPage() {
           type="search"
           key={filters.q}
           defaultValue={filters.q}
-          placeholder="Search by keyword, e.g. cybersecurity training"
+          placeholder="Describe what you are looking for, e.g. cybersecurity training for rural hospitals"
           className="block w-full rounded-md border-0 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-xs ring-1 ring-slate-300 ring-inset placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600 focus:outline-none"
         />
         <Button type="submit">Search</Button>
@@ -162,7 +175,7 @@ export default function OpportunitiesPage() {
             <span>
               <span className="block text-sm font-medium text-slate-900">Match my business</span>
               <span className="block text-xs text-slate-500">
-                Use your profile&apos;s industry and services as search terms.
+                Rank listings by how well they fit your business profile.
               </span>
             </span>
           </label>
@@ -255,7 +268,25 @@ export default function OpportunitiesPage() {
             </div>
           </div>
 
-          {!loading && error && <Alert tone="error">{error.message}</Alert>}
+          {data && !loading && !error && rankingNote(data, filters.forProfile === 'true') && (
+            <p className="mb-4 text-xs text-slate-500">
+              {rankingNote(data, filters.forProfile === 'true')}
+            </p>
+          )}
+
+          {!loading && error && (
+            <Alert tone="error">
+              {error.message}
+              {filters.forProfile === 'true' && error.status === 400 && (
+                <>
+                  {' '}
+                  <Link to="/profile" className="font-semibold underline">
+                    Create your business profile
+                  </Link>
+                </>
+              )}
+            </Alert>
+          )}
 
           {loading && !data && (
             <div className="flex justify-center py-16">

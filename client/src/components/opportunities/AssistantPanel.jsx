@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { opportunitiesApi } from '../../api/opportunities.js'
 import { cn } from '../../lib/cn.js'
+import { sourceMap } from '../../lib/sources.js'
 import Alert from '../ui/Alert.jsx'
 import Button from '../ui/Button.jsx'
 import Card from '../ui/Card.jsx'
@@ -19,10 +20,7 @@ const SUGGESTED_QUESTIONS = [
 const MAX_QUESTION_LENGTH = 2000
 
 function Message({ message }) {
-  const sources = useMemo(
-    () => new Map((message.sources ?? []).map((source) => [source.id, source])),
-    [message.sources],
-  )
+  const sources = useMemo(() => sourceMap(message.sources), [message.sources])
   const fromUser = message.role === 'user'
   return (
     <li className={cn('flex', fromUser ? 'justify-end' : 'justify-start')}>

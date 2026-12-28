@@ -8,7 +8,10 @@ from app.services.opportunity_ai import (
     ChatOutput,
     CitedText,
     Eligibility,
+    FitOutput,
     KeyDate,
+    PlanOutput,
+    PlanTask,
     RequiredDocument,
 )
 from tests.helpers import FakeLlm, FakeStore, make_docx
@@ -208,6 +211,122 @@ def test_chat_validates_the_question(client, auth_headers, fakes):
     response = client.post(
         f"/v1/opportunities/{OPPORTUNITY_ID}/chat",
         json={"opportunity": opportunity(), "question": ""},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+
+
+PROFILE = {
+    "businessName": "Acme Cyber",
+    "industry": "Cybersecurity",
+    "productsAndServices": ["Managed security services"],
+    "certifications": ["HUBZone"],
+}
+
+
+def test_fit_requires_a_profile(client, auth_headers, fakes):
+    response = client.post(
+        f"/v1/opportunities/{OPPORTUNITY_ID}/fit",
+        json={"opportunity": opportunity()},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
+
+
+def test_fit_returns_level_and_cited_points(client, auth_headers, fakes):
+    _, llm = fakes
+    llm.outputs[FitOutput] = FitOutput(
+        level="possible",
+        summary="The scope matches, but registration must be confirmed.",
+        strengths=[CitedText(text="Network security is your core service.", sources=[1, 42])],
+        gaps=[CitedText(text="SAM.gov registration is required.", sources=[3])],
+        verify=["Is the work limited to small businesses?"],
+    )
+    response = client.post(
+        f"/v1/opportunities/{OPPORTUNITY_ID}/fit",
+        json={"opportunity": opportunity(), "profile": PROFILE},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["fit"]["level"] == "possible"
+    assert data["fit"]["strengths"][0]["sources"] == [1]
+    assert [s["id"] for s in data["sources"]] == [1, 3]
+    assert "Business name: Acme Cyber" in llm.prompts[0]
+
+
+def test_action_plan_returns_ordered_tasks(client, auth_headers, fakes):
+    _, llm = fakes
+    llm.outputs[PlanOutput] = PlanOutput(
+        tasks=[
+            PlanTask(
+                title="Confirm SAM.gov registration",
+                details="Offerors must be registered.",
+                category="registration",
+                days_before_deadline=30,
+                sources=[3],
+            ),
+            PlanTask(
+                title="Submit the quote",
+                details="Send it before the deadline.",
+                category="submission",
+                days_before_deadline=-2,
+                sources=[],
+            ),
+            PlanTask(
+                title="  ", details="", category="documents", days_before_deadline=None, sources=[]
+            ),
+        ]
+    )
+    response = client.post(
+        f"/v1/opportunities/{OPPORTUNITY_ID}/action-plan",
+        json={"opportunity": opportunity()},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    tasks = response.json()["data"]["tasks"]
+    assert [t["title"] for t in tasks] == ["Confirm SAM.gov registration", "Submit the quote"]
+    assert tasks[1]["daysBeforeDeadline"] == 0
+    assert "application deadline is 2027-01-15" in llm.prompts[0]
+    assert "No business profile was provided." in llm.prompts[0]
+    assert "<existing_tasks>" not in llm.prompts[0]
+
+
+def test_action_plan_lists_tasks_already_on_the_plan(client, auth_headers, fakes):
+    _, llm = fakes
+    llm.outputs[PlanOutput] = PlanOutput(tasks=[])
+    response = client.post(
+        f"/v1/opportunities/{OPPORTUNITY_ID}/action-plan",
+        json={
+            "opportunity": opportunity(),
+            "existingTasks": ["Confirm SAM.gov registration", " ", "Call our bonding agent"],
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert (
+        "<existing_tasks>\n- Confirm SAM.gov registration\n- Call our bonding agent\n"
+        "</existing_tasks>" in llm.prompts[0]
+    )
+
+
+def test_embeddings_endpoint(client, auth_headers, fakes):
+    _, llm = fakes
+    response = client.post(
+        "/v1/embeddings",
+        json={"texts": ["cyber " * 3000, "grant"], "taskType": "RETRIEVAL_QUERY"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert len(data["vectors"]) == 2
+    assert len(llm.embedded[0]) == 8000
+
+
+def test_embeddings_reject_too_many_texts(client, auth_headers, fakes):
+    response = client.post(
+        "/v1/embeddings",
+        json={"texts": ["x"] * 101, "taskType": "RETRIEVAL_DOCUMENT"},
         headers=auth_headers,
     )
     assert response.status_code == 422

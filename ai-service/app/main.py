@@ -11,7 +11,7 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.llm.gemini import GeminiClient
-from app.routers import health, opportunities
+from app.routers import embeddings, health, opportunities
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +69,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(opportunities.router)
+    app.include_router(embeddings.router)
 
     return app
 

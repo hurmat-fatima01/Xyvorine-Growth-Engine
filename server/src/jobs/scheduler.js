@@ -1,5 +1,9 @@
 import { logger } from '../lib/logger.js'
 import { SyncRun } from '../models/SyncRun.js'
+import {
+  embedPendingOpportunities,
+  refreshRelevanceBaseline,
+} from '../services/embedding.service.js'
 import { configuredSources } from '../services/sources/index.js'
 import { lastSuccessfulRun, runSync } from '../services/sync.service.js'
 
@@ -22,18 +26,35 @@ async function isDue(source) {
 
 let timer
 let checking = false
+let embeddingsChecked = false
 
 async function syncDueSources() {
   if (checking) return
   checking = true
+  let synced = false
   try {
     for (const source of configuredSources()) {
-      if (await isDue(source)) await runSync(source.key, { trigger: 'schedule' })
+      if (await isDue(source)) {
+        await runSync(source.key, { trigger: 'schedule' })
+        synced = true
+      }
     }
   } catch (err) {
     logger.error({ err }, 'Scheduled sync check failed')
   } finally {
     checking = false
+  }
+
+  // Embeddings follow content changes, so they are refreshed after syncs and once per start.
+  if (synced || !embeddingsChecked) {
+    embeddingsChecked = true
+    await embedPendingOpportunities().catch((err) =>
+      logger.error({ err }, 'Updating opportunity embeddings failed'),
+    )
+    // Loaded here so the first profile search after a restart does not wait for it.
+    await refreshRelevanceBaseline().catch((err) =>
+      logger.warn({ err }, 'Could not load the relevance baseline'),
+    )
   }
 }
 

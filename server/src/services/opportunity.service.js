@@ -1,3 +1,4 @@
+import mongoose from 'mongoose'
 import { AppError } from '../lib/AppError.js'
 import { DAY_MS, startOfTodayUtc } from '../lib/dates.js'
 import { logger } from '../lib/logger.js'
@@ -5,6 +6,7 @@ import { BusinessProfile } from '../models/BusinessProfile.js'
 import { Opportunity } from '../models/Opportunity.js'
 import { SearchHistory } from '../models/SearchHistory.js'
 import { SyncRun } from '../models/SyncRun.js'
+import { hybridIds, rankForProfile } from './matching.service.js'
 import { sources } from './sources/index.js'
 import { enrichOpportunity } from './sync.service.js'
 
@@ -37,7 +39,6 @@ function statusFilter(status) {
 }
 
 function profileSearchText(profile) {
-  if (!profile) return undefined
   const terms = [profile.industry, ...profile.productsAndServices, ...profile.capabilities]
     .filter(Boolean)
     .join(' ')
@@ -45,16 +46,8 @@ function profileSearchText(profile) {
   return terms || undefined
 }
 
-async function buildMatch(filters, userId) {
+function filterMatch(filters) {
   const clauses = [statusFilter(filters.status)]
-  let textSearch = filters.q
-
-  if (filters.forProfile) {
-    const profile = await BusinessProfile.findOne({ user: userId }).lean()
-    if (!profile) throw AppError.badRequest('Create a business profile to search by your business')
-    textSearch = [textSearch, profileSearchText(profile)].filter(Boolean).join(' ') || undefined
-  }
-
   if (filters.type) clauses.push({ type: filters.type })
   if (filters.naics) clauses.push({ naicsCodes: { $regex: `^${filters.naics}` } })
   if (filters.agency) {
@@ -74,10 +67,7 @@ async function buildMatch(filters, userId) {
   if (filters.postedWithinDays) {
     clauses.push({ postedDate: { $gte: new Date(Date.now() - filters.postedWithinDays * DAY_MS) } })
   }
-
-  const match = clauses.length === 1 ? clauses[0] : { $and: clauses }
-  if (textSearch) match.$text = { $search: textSearch }
-  return { match, hasText: Boolean(textSearch) }
+  return clauses.length === 1 ? clauses[0] : { $and: clauses }
 }
 
 const LIST_PROJECTION = {
@@ -100,26 +90,30 @@ const LIST_PROJECTION = {
   snippet: { $substrCP: [{ $ifNull: ['$description', ''] }, 0, SNIPPET_LENGTH] },
 }
 
-export async function searchOpportunities(filters, { userId } = {}) {
-  const { match, hasText } = await buildMatch(filters, userId)
-  const sort = filters.sort ?? (hasText ? 'relevance' : 'deadline')
+// Past dates (mostly stale forecast estimates) sort with "no deadline" rather than first.
+const deadlineSort = () => ({
+  $cond: [{ $gte: ['$closeDate', startOfTodayUtc()] }, '$closeDate', FAR_FUTURE],
+})
 
-  const sortStage = {
-    relevance: hasText ? { score: -1, deadlineSort: 1 } : { deadlineSort: 1 },
-    deadline: { deadlineSort: 1, postedDate: -1 },
-    newest: { postedDate: -1 },
-  }[sort]
+const SORT_STAGES = {
+  relevance: { score: -1, deadlineSort: 1 },
+  deadline: { deadlineSort: 1, postedDate: -1 },
+  newest: { postedDate: -1 },
+}
 
+/** Keyword (or unfiltered) search, paged in the database. */
+async function keywordPage(filters, textSearch, sort) {
+  const match = filterMatch(filters)
+  if (textSearch) match.$text = { $search: textSearch }
+  const sortStage = sort === 'relevance' && !textSearch ? SORT_STAGES.deadline : SORT_STAGES[sort]
   const skip = (filters.page - 1) * filters.limit
+
   const [result] = await Opportunity.aggregate([
     { $match: match },
     {
       $addFields: {
-        // Past dates (mostly stale forecast estimates) sort with "no deadline" rather than first.
-        deadlineSort: {
-          $cond: [{ $gte: ['$closeDate', startOfTodayUtc()] }, '$closeDate', FAR_FUTURE],
-        },
-        ...(hasText && { score: { $meta: 'textScore' } }),
+        deadlineSort: deadlineSort(),
+        ...(textSearch && { score: { $meta: 'textScore' } }),
       },
     },
     { $sort: { ...sortStage, _id: 1 } },
@@ -130,8 +124,109 @@ export async function searchOpportunities(filters, { userId } = {}) {
       },
     },
   ])
+  return { items: result.items, total: result.total[0]?.count ?? 0 }
+}
 
-  const total = result.total[0]?.count ?? 0
+async function keywordIds(filters, textSearch, limit) {
+  const rows = await Opportunity.aggregate([
+    { $match: { ...filterMatch(filters), $text: { $search: textSearch } } },
+    { $sort: { score: { $meta: 'textScore' }, _id: 1 } },
+    { $limit: limit },
+    { $project: { _id: 1 } },
+  ])
+  return rows.map((row) => row._id)
+}
+
+function sortInMemory(items, sort) {
+  const time = (value, fallback) => (value ? new Date(value).getTime() : fallback)
+  const today = startOfTodayUtc().getTime()
+  if (sort === 'deadline') {
+    const key = (item) => {
+      const close = time(item.closeDate, Infinity)
+      return close >= today ? close : Infinity
+    }
+    return [...items].sort((a, b) => key(a) - key(b))
+  }
+  if (sort === 'newest') {
+    return [...items].sort((a, b) => time(b.postedDate, 0) - time(a.postedDate, 0))
+  }
+  return items
+}
+
+async function profilePage(filters, userId) {
+  const profile = await BusinessProfile.findOne({ user: userId }).lean()
+  if (!profile) throw AppError.badRequest('Create a business profile to search by your business')
+  const sort = filters.sort ?? 'relevance'
+
+  const { method, ranked } = await rankForProfile(profile, {
+    match: filterMatch(filters),
+    type: filters.type,
+    query: filters.q,
+    projection: LIST_PROJECTION,
+    keywordFallback: async (projection) => {
+      const textSearch = [filters.q, profileSearchText(profile)].filter(Boolean).join(' ')
+      if (!textSearch) return []
+      return Opportunity.aggregate([
+        { $match: { ...filterMatch(filters), $text: { $search: textSearch } } },
+        { $sort: { score: { $meta: 'textScore' }, _id: 1 } },
+        { $limit: 400 },
+        { $project: projection },
+      ])
+    },
+  })
+
+  const ordered =
+    sort === 'relevance'
+      ? ranked.sort((a, b) => b.rank - a.rank).map((entry) => entry.item)
+      : sortInMemory(
+          ranked.map((entry) => entry.item),
+          sort,
+        )
+  const skip = (filters.page - 1) * filters.limit
+  return {
+    items: ordered.slice(skip, skip + filters.limit),
+    total: ordered.length,
+    sort,
+    searchMode: method,
+  }
+}
+
+async function hybridPage(filters, userId) {
+  const ids = await hybridIds(filters.q, {
+    match: filterMatch(filters),
+    type: filters.type,
+    keywordIds: await keywordIds(filters, filters.q, 200),
+    userId,
+  })
+  if (!ids) return null
+
+  const skip = (filters.page - 1) * filters.limit
+  const pageIds = ids.slice(skip, skip + filters.limit)
+  const docs = await Opportunity.aggregate([
+    { $match: { _id: { $in: pageIds.map((id) => new mongoose.Types.ObjectId(id)) } } },
+    { $project: LIST_PROJECTION },
+  ])
+  const byId = new Map(docs.map((doc) => [doc.id, doc]))
+  return {
+    items: pageIds.map((id) => byId.get(id)).filter(Boolean),
+    total: ids.length,
+    sort: 'relevance',
+    searchMode: 'hybrid',
+  }
+}
+
+export async function searchOpportunities(filters, { userId } = {}) {
+  let result
+  if (filters.forProfile) {
+    result = await profilePage(filters, userId)
+  } else {
+    const sort = filters.sort ?? (filters.q ? 'relevance' : 'deadline')
+    if (filters.q && sort === 'relevance') result = await hybridPage(filters, userId)
+    if (!result) {
+      const page = await keywordPage(filters, filters.q, sort)
+      result = { ...page, sort, searchMode: filters.q ? 'keyword' : 'browse' }
+    }
+  }
 
   if (userId && filters.page === 1 && (filters.q || filters.forProfile)) {
     const { page, limit, ...rest } = filters
@@ -139,17 +234,15 @@ export async function searchOpportunities(filters, { userId } = {}) {
       user: userId,
       query: filters.q,
       filters: rest,
-      resultCount: total,
+      resultCount: result.total,
     }).catch((err) => logger.warn({ err }, 'Failed to record search history'))
   }
 
   return {
-    items: result.items,
+    ...result,
     page: filters.page,
     limit: filters.limit,
-    total,
-    totalPages: Math.ceil(total / filters.limit),
-    sort,
+    totalPages: Math.ceil(result.total / filters.limit),
   }
 }
 

@@ -1,6 +1,8 @@
-"""Opportunity analysis and question answering over the indexed sources."""
+"""Opportunity analysis, fit checks, action plans and question answering over indexed sources."""
 
 import re
+from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -8,7 +10,7 @@ from app.llm.gemini import GeminiClient, Message, Usage
 from app.rag import prompts
 from app.rag.context import Source, build_sources, cited, format_profile, format_sources
 from app.rag.store import ChunkStore, StoredChunk
-from app.schemas import ChatRequest, Opportunity
+from app.schemas import BusinessProfile, ChatRequest, Opportunity
 
 # Below these sizes the whole index fits comfortably in one prompt, which beats retrieval.
 ANALYSIS_FULL_CONTEXT = 150_000
@@ -24,6 +26,21 @@ ANALYSIS_QUERIES = [
     "scope of work, project requirements and deliverables",
     "evaluation criteria and how applications or offers are scored",
     "award amount, funding, budget, cost sharing and number of awards",
+]
+
+FIT_QUERIES = [
+    "eligibility: who may apply, applicant types, restrictions and exclusions",
+    "set-aside, small business size standard, certifications and socioeconomic programs",
+    "scope of work, statement of objectives, tasks and deliverables",
+    "required experience, past performance, qualifications, licenses and capabilities",
+]
+
+PLAN_QUERIES = [
+    "deadlines, due dates, questions due, pre-proposal conference and submission dates",
+    "required registrations such as SAM.gov, UEI, Grants.gov and Login.gov",
+    "required documents, forms, attachments and certifications",
+    "submission instructions, format, page limits and how to submit",
+    "eligibility: who may apply, applicant restrictions and exclusions",
 ]
 
 
@@ -67,6 +84,29 @@ class ChatOutput(BaseModel):
     sources: list[int]
 
 
+class FitOutput(BaseModel):
+    level: Literal["strong", "possible", "weak"]
+    summary: str
+    strengths: list[CitedText]
+    gaps: list[CitedText]
+    verify: list[str]
+
+
+TaskCategory = Literal["eligibility", "registration", "documents", "preparation", "submission"]
+
+
+class PlanTask(BaseModel):
+    title: str
+    details: str
+    category: TaskCategory
+    days_before_deadline: int | None
+    sources: list[int]
+
+
+class PlanOutput(BaseModel):
+    tasks: list[PlanTask]
+
+
 def _within_budget(chunks: list[StoredChunk], budget: int) -> list[StoredChunk]:
     selected, used = [], 0
     for chunk in chunks:
@@ -82,19 +122,28 @@ def _ordered(chunks: list[StoredChunk]) -> list[StoredChunk]:
     return [unique[key] for key in sorted(unique)]
 
 
-async def _analysis_chunks(
-    store: ChunkStore, llm: GeminiClient, opportunity: Opportunity, index: dict, usage: list[Usage]
+async def _select_chunks(
+    store: ChunkStore,
+    llm: GeminiClient,
+    opportunity_id: str,
+    index: dict,
+    queries: list[str],
+    usage: list[Usage],
+    *,
+    full_context: int = ANALYSIS_FULL_CONTEXT,
+    budget: int = ANALYSIS_CONTEXT_BUDGET,
 ) -> list[StoredChunk]:
-    if index.get("characters", 0) <= ANALYSIS_FULL_CONTEXT:
-        return await store.all_chunks(opportunity.id)
+    """All chunks when they fit, otherwise the best matches for each query within the budget."""
+    if index.get("characters", 0) <= full_context:
+        return await store.all_chunks(opportunity_id)
 
-    embedded = await llm.embed(ANALYSIS_QUERIES, task_type="RETRIEVAL_QUERY")
+    embedded = await llm.embed(queries, task_type="RETRIEVAL_QUERY")
     usage.append(embedded.usage)
     found: list[StoredChunk] = []
     for vector in embedded.vectors:
-        found.extend(await store.search(opportunity.id, vector, limit=12))
+        found.extend(await store.search(opportunity_id, vector, limit=12))
     ranked = sorted(_ordered(found), key=lambda c: -(c.score or 0))
-    return _ordered(_within_budget(ranked, ANALYSIS_CONTEXT_BUDGET))
+    return _ordered(_within_budget(ranked, budget))
 
 
 async def _chat_chunks(
@@ -129,7 +178,7 @@ async def analyze(
     *, store: ChunkStore, llm: GeminiClient, opportunity: Opportunity, index: dict
 ) -> dict:
     usage: list[Usage] = []
-    chunks = await _analysis_chunks(store, llm, opportunity, index, usage)
+    chunks = await _select_chunks(store, llm, opportunity.id, index, ANALYSIS_QUERIES, usage)
     sources = build_sources(opportunity, chunks)
 
     output, generation = await llm.generate_structured(
@@ -208,5 +257,122 @@ async def answer(
     return {
         "answer": text,
         "sources": cited(sources, set(_valid(output.sources + inline, sources))),
+        "usage": [u.to_dict() for u in usage],
+    }
+
+
+def _referenced(*groups: list[dict]) -> set[int]:
+    return {n for group in groups for item in group for n in item["sources"]}
+
+
+def _profile_block(profile: BusinessProfile | None) -> str:
+    text = format_profile(profile) if profile else ""
+    return text or "No business profile was provided."
+
+
+async def assess_fit(
+    *,
+    store: ChunkStore,
+    llm: GeminiClient,
+    opportunity: Opportunity,
+    profile: BusinessProfile,
+    index: dict,
+) -> dict:
+    usage: list[Usage] = []
+    profile_text = format_profile(profile)
+    # The business's own description retrieves the scope passages it would be judged on.
+    queries = [*FIT_QUERIES, profile_text[:2000]] if profile_text else FIT_QUERIES
+    chunks = await _select_chunks(
+        store, llm, opportunity.id, index, queries, usage, full_context=60_000, budget=60_000
+    )
+    sources = build_sources(opportunity, chunks)
+
+    output, generation = await llm.generate_structured(
+        system=prompts.SYSTEM,
+        history=[],
+        prompt=prompts.FIT.format(profile=_profile_block(profile), sources=format_sources(sources)),
+        schema=FitOutput,
+    )
+    usage.append(generation)
+
+    fit = {
+        "level": output.level,
+        "summary": output.summary,
+        "strengths": _cited_items(output.strengths, sources),
+        "gaps": _cited_items(output.gaps, sources),
+        "verify": output.verify,
+    }
+    return {
+        "fit": fit,
+        "sources": cited(sources, _referenced(fit["strengths"], fit["gaps"])),
+        "usage": [u.to_dict() for u in usage],
+    }
+
+
+def _deadline_sentence(opportunity: Opportunity) -> str:
+    if not opportunity.close_date:
+        return " The listing has no application deadline, so use null for days_before_deadline."
+    date = opportunity.close_date[:10]
+    return f" The listing's application deadline is {date}."
+
+
+def _existing_tasks_block(titles: list[str]) -> str:
+    titles = [title.strip()[:200] for title in titles if title.strip()]
+    if not titles:
+        return ""
+    listed = "\n".join(f"- {title}" for title in titles)
+    return (
+        "\n\nThe plan already has these tasks, which the business completed or wrote itself. "
+        "Do not repeat them or suggest the same step in other words:\n"
+        f"<existing_tasks>\n{listed}\n</existing_tasks>"
+    )
+
+
+async def create_plan(
+    *,
+    store: ChunkStore,
+    llm: GeminiClient,
+    opportunity: Opportunity,
+    profile: BusinessProfile | None,
+    index: dict,
+    existing_tasks: list[str] | None = None,
+) -> dict:
+    usage: list[Usage] = []
+    chunks = await _select_chunks(
+        store, llm, opportunity.id, index, PLAN_QUERIES, usage, full_context=60_000, budget=60_000
+    )
+    sources = build_sources(opportunity, chunks)
+
+    output, generation = await llm.generate_structured(
+        system=prompts.SYSTEM,
+        history=[],
+        prompt=prompts.PLAN.format(
+            today=datetime.now(UTC).date().isoformat(),
+            deadline=_deadline_sentence(opportunity),
+            profile=_profile_block(profile),
+            existing=_existing_tasks_block(existing_tasks or []),
+            sources=format_sources(sources),
+        ),
+        schema=PlanOutput,
+    )
+    usage.append(generation)
+
+    tasks = [
+        {
+            "title": task.title.strip(),
+            "details": task.details.strip(),
+            "category": task.category,
+            # Negative offsets would put a task after the deadline.
+            "daysBeforeDeadline": (
+                max(task.days_before_deadline, 0) if task.days_before_deadline is not None else None
+            ),
+            "sources": _valid(task.sources, sources),
+        }
+        for task in output.tasks[:15]
+        if task.title.strip()
+    ]
+    return {
+        "tasks": tasks,
+        "sources": cited(sources, _referenced(tasks)),
         "usage": [u.to_dict() for u in usage],
     }

@@ -31,10 +31,12 @@ const businessProfileSchema = new mongoose.Schema(
     areasOfInterest: { type: [String], default: [] },
     capabilities: { type: [String], default: [] },
     naicsCodes: { type: [String], default: [] },
+    embedding: { type: [Number], default: undefined, select: false },
+    embeddingHash: { type: String, select: false },
   },
   { timestamps: true },
 )
 
-businessProfileSchema.plugin(toJSONPlugin)
+businessProfileSchema.plugin(toJSONPlugin, { hide: ['embedding', 'embeddingHash'] })
 
 export const BusinessProfile = mongoose.model('BusinessProfile', businessProfileSchema)

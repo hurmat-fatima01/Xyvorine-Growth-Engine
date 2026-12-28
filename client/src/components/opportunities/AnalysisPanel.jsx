@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { opportunitiesApi } from '../../api/opportunities.js'
 import { formatDate, formatRelative } from '../../lib/format.js'
+import { sourceMap } from '../../lib/sources.js'
 import Alert from '../ui/Alert.jsx'
 import Badge from '../ui/Badge.jsx'
 import Button from '../ui/Button.jsx'
 import Card from '../ui/Card.jsx'
 import Spinner from '../ui/Spinner.jsx'
-import { Citations } from './Citations.jsx'
+import { CitedList, Citations } from './Citations.jsx'
 
 function Section({ title, children }) {
   return (
@@ -14,20 +15,6 @@ function Section({ title, children }) {
       <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
       <div className="mt-2 text-sm leading-6 text-slate-700">{children}</div>
     </section>
-  )
-}
-
-function CitedList({ items, sources, empty }) {
-  if (!items?.length) return <p className="text-slate-500">{empty}</p>
-  return (
-    <ul className="list-disc space-y-1.5 pl-5">
-      {items.map((item, index) => (
-        <li key={index}>
-          {item.text}
-          <Citations ids={item.sources} sources={sources} />
-        </li>
-      ))}
-    </ul>
   )
 }
 
@@ -73,10 +60,7 @@ function DocumentsRead({ documents }) {
 
 function AnalysisResult({ record }) {
   const { analysis } = record
-  const sources = useMemo(
-    () => new Map((record.sources ?? []).map((source) => [source.id, source])),
-    [record.sources],
-  )
+  const sources = useMemo(() => sourceMap(record.sources), [record.sources])
 
   return (
     <div className="space-y-6">

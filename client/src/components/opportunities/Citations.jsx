@@ -49,6 +49,21 @@ export function Citations({ ids, sources, className }) {
   )
 }
 
+/** Bulleted points, each with its own source chips. */
+export function CitedList({ items, sources, empty }) {
+  if (!items?.length) return empty ? <p className="text-slate-500">{empty}</p> : null
+  return (
+    <ul className="list-disc space-y-1.5 pl-5">
+      {items.map((item, index) => (
+        <li key={index}>
+          {item.text}
+          <Citations ids={item.sources} sources={sources} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function InlineText({ text, sources }) {
   const parts = []
   let last = 0

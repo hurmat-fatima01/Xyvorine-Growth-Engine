@@ -55,3 +55,54 @@ do not say they qualify.
 {profile}
 </business_profile>
 """
+
+FIT = """Assess how well the business in the profile fits the opportunity described by the sources \
+below.
+
+Return:
+- level: "strong" when the business's work matches the scope and nothing in the sources appears \
+to exclude it; "possible" when it partly matches or eligibility is unclear; "weak" when the scope \
+is unrelated or the sources appear to exclude this kind of applicant.
+- summary: 2 to 4 sentences explaining the level.
+- strengths: specific points where the profile lines up with the opportunity, such as scope of \
+work, NAICS codes, certifications, set-aside, location or applicant type. At most 6.
+- gaps: requirements in the sources that the profile does not show the business meets, or that \
+appear to exclude it. At most 6.
+- verify: questions the business should confirm on the official listing or with the agency \
+before pursuing it. At most 5.
+
+Judge only from the profile and the sources. A detail missing from the profile is something to \
+verify, not proof that the business lacks it. Record source numbers only in the "sources" fields.
+
+<business_profile>
+{profile}
+</business_profile>
+
+Sources:
+{sources}"""
+
+PLAN = """Create an action plan for this business to pursue the opportunity described by the \
+sources below. Today is {today}.{deadline}
+
+Return 5 to 12 tasks in the order they should be done, from checking eligibility through \
+submission. For each task:
+- title: a short imperative, for example "Confirm your SAM.gov registration is active".
+- details: 1 to 3 sentences on what to do and why, naming the specific form, registration, \
+document or requirement from the sources.
+- category: eligibility, registration, documents, preparation or submission.
+- days_before_deadline: how many days before the application deadline the task should be \
+finished, or null when no deadline is known. Registrations such as SAM.gov and Grants.gov can \
+take several weeks, so schedule them early.
+- sources: the numbers of the sources the task is based on, or an empty list for general good \
+practice that the sources do not state.
+
+Tailor the tasks to the business profile, for example by adding a step when a set-aside requires \
+a certification the profile does not list. Include only tasks the business itself performs before \
+submitting, not steps after an award. Record source numbers only in the "sources" fields.
+
+<business_profile>
+{profile}
+</business_profile>{existing}
+
+Sources:
+{sources}"""

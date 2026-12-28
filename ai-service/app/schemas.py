@@ -89,6 +89,23 @@ class AnalysisRequest(ApiModel):
     opportunity: Opportunity
 
 
+class FitRequest(ApiModel):
+    opportunity: Opportunity
+    profile: BusinessProfile
+
+
+class PlanRequest(ApiModel):
+    opportunity: Opportunity
+    profile: BusinessProfile | None = None
+    # Tasks kept when a plan is regenerated: completed ones and those the user wrote.
+    existing_tasks: list[str] = Field(default_factory=list, max_length=100)
+
+
+class EmbeddingRequest(ApiModel):
+    texts: list[str] = Field(min_length=1, max_length=100)
+    task_type: Literal["RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY"]
+
+
 class ChatTurn(ApiModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=8000)

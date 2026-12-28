@@ -7,7 +7,14 @@ from app.core.deps import Http, Llm, Store
 from app.core.errors import ServiceError
 from app.core.security import require_internal_key
 from app.rag.indexer import IndexResult, ensure_index, index_summary
-from app.schemas import AnalysisRequest, ChatRequest, IndexRequest, Opportunity
+from app.schemas import (
+    AnalysisRequest,
+    ChatRequest,
+    FitRequest,
+    IndexRequest,
+    Opportunity,
+    PlanRequest,
+)
 from app.services import opportunity_ai
 
 router = APIRouter(
@@ -93,5 +100,54 @@ async def chat(
         store=store, llm=llm, http=http, settings=settings, opportunity=body.opportunity
     )
     result = await opportunity_ai.answer(store=store, llm=llm, request=body, index=indexed.record)
+    result["usage"] = _index_usage(indexed) + result["usage"]
+    return {"data": result}
+
+
+@router.post("/{opportunity_id}/fit")
+async def fit(
+    opportunity_id: OpportunityId,
+    body: FitRequest,
+    store: Store,
+    llm: Llm,
+    http: Http,
+    settings: SettingsDep,
+) -> dict:
+    _check_id(opportunity_id, body.opportunity)
+    indexed = await ensure_index(
+        store=store, llm=llm, http=http, settings=settings, opportunity=body.opportunity
+    )
+    result = await opportunity_ai.assess_fit(
+        store=store,
+        llm=llm,
+        opportunity=body.opportunity,
+        profile=body.profile,
+        index=indexed.record,
+    )
+    result["usage"] = _index_usage(indexed) + result["usage"]
+    return {"data": result}
+
+
+@router.post("/{opportunity_id}/action-plan")
+async def action_plan(
+    opportunity_id: OpportunityId,
+    body: PlanRequest,
+    store: Store,
+    llm: Llm,
+    http: Http,
+    settings: SettingsDep,
+) -> dict:
+    _check_id(opportunity_id, body.opportunity)
+    indexed = await ensure_index(
+        store=store, llm=llm, http=http, settings=settings, opportunity=body.opportunity
+    )
+    result = await opportunity_ai.create_plan(
+        store=store,
+        llm=llm,
+        opportunity=body.opportunity,
+        profile=body.profile,
+        index=indexed.record,
+        existing_tasks=body.existing_tasks,
+    )
     result["usage"] = _index_usage(indexed) + result["usage"]
     return {"data": result}

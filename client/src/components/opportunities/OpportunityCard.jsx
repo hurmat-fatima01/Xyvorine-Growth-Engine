@@ -1,15 +1,18 @@
 import { Link } from 'react-router'
 import { formatCurrency, formatDate } from '../../lib/format.js'
+import { MatchBadge, MatchReasons } from './MatchBadge.jsx'
 import { DeadlineText, StatusBadge, TypeBadge } from './OpportunityBadges.jsx'
 
 export default function OpportunityCard({ opportunity }) {
   const { id, title, agency, office, number, closeDate, postedDate, status, type, snippet } =
     opportunity
   const ceiling = formatCurrency(opportunity.award?.ceiling)
+  const { match } = opportunity
 
   return (
     <article className="rounded-lg bg-white p-5 shadow-xs ring-1 ring-slate-200 transition hover:ring-brand-300">
       <div className="flex flex-wrap items-center gap-2">
+        {match && <MatchBadge level={match.level} />}
         <TypeBadge type={type} />
         <StatusBadge status={status} closeDate={closeDate} />
         {opportunity.setAside && (
@@ -28,6 +31,8 @@ export default function OpportunityCard({ opportunity }) {
       </p>
 
       {snippet && <p className="mt-3 line-clamp-2 text-sm text-slate-600">{snippet}</p>}
+
+      {match && <MatchReasons reasons={match.reasons} limit={3} className="mt-3" />}
 
       <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
         <div className="flex gap-1.5">

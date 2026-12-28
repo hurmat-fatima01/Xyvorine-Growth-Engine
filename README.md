@@ -110,6 +110,33 @@ Documents are downloaded only from public hosts; links that resolve to private o
 
 An analysis is generated once per opportunity and shared by all users; **Regenerate** replaces it. Conversations are private to each user. Every AI call is recorded in the `aiusages` collection with token counts, and AI requests are limited to 60 per user per hour.
 
+## Matching and action plans
+
+**Match my business** on the opportunities page ranks listings by how well they fit the business profile and labels each one Strong, Possible or Weak, with the reasons behind it. Typing a query searches by meaning as well as by keyword, so listings that describe the same work in different words are found too.
+
+How matching works:
+
+1. Every open and forecasted listing is embedded with `gemini-embedding-001` (title, agency, categories, NAICS, set-aside, eligible applicants, description and eligibility). The scheduler embeds new and changed listings after each sync; the vectors live on the `opportunities` documents with an Atlas Vector Search index (`opportunity_embeddings`, created automatically).
+2. The business profile is embedded the same way, and vector search returns the closest listings.
+3. Similarity is converted to a relevance score: how far the listing stands above the profile's similarity to a random sample of listings of the same type. Grants and contracts are compared separately because their texts are written very differently, and each type has its own thresholds for Strong and Possible.
+4. Rule checks adjust the level and explain it: matching NAICS codes, small business and socioeconomic set-asides against the profile's certifications, grant applicant types, and place of performance. A listing restricted to a program the business does not hold, or a grant not open to businesses, is always Weak.
+
+When embeddings are unavailable, matching falls back to keyword search on the profile's terms with the same rule checks.
+
+Each opportunity page also has:
+
+- **How you fit**: the rule checks instantly, and an AI fit check that compares the profile with the listing and its documents, listing strengths, gaps and what to confirm, with citations. The check is saved per user and marked out of date when the profile changes.
+- **Action plan**: AI-suggested tasks from eligibility through submission, with due dates counted back from the deadline. Tasks can be completed, edited, deleted or added by hand. Regenerating keeps completed tasks and tasks the user wrote.
+
+Match levels and fit checks are guidance based on the profile, not an eligibility decision or a prediction of success.
+
+Embed listings manually (for example after restoring a database):
+
+```bash
+npm run embed --prefix server            # new and changed listings
+npm run embed --prefix server -- --all   # every listing
+```
+
 ## Quality checks
 
 ```bash
