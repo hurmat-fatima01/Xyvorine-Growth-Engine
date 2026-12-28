@@ -8,6 +8,12 @@ const schema = z.object({
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
   MONGODB_DB_NAME: z.string().min(1).optional(),
   CLIENT_ORIGIN: z.url().default('http://localhost:5180'),
+  // When set, the API also serves the built web app from this folder (e.g. ../client/dist).
+  CLIENT_DIST_DIR: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value || undefined),
 
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   JWT_EXPIRES_IN_DAYS: z.coerce.number().int().positive().default(7),

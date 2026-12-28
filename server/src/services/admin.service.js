@@ -403,24 +403,28 @@ export async function getSyncStatus() {
 /** Listing counts. Each count is answered from an index, which keeps this fast on large data. */
 export async function getDataStatus() {
   const today = startOfTodayUtc()
-  const countByStatus = (type) =>
-    Promise.all(
-      OPPORTUNITY_STATUSES.map((status) => Opportunity.countDocuments({ type, status })),
-    ).then((counts) => Object.fromEntries(OPPORTUNITY_STATUSES.map((s, i) => [s, counts[i]])))
+  const countByStatus = async (type) => {
+    const [embedded, ...counts] = await Promise.all([
+      Opportunity.countDocuments({
+        type,
+        status: { $in: ACTIVE_STATUSES },
+        embeddedAt: { $gte: new Date(0) },
+      }),
+      ...OPPORTUNITY_STATUSES.map((status) => Opportunity.countDocuments({ type, status })),
+    ])
+    return { ...Object.fromEntries(OPPORTUNITY_STATUSES.map((s, i) => [s, counts[i]])), embedded }
+  }
 
-  const [byType, pastDeadline, embedded, analyses, sync] = await Promise.all([
+  const [byType, pastDeadline, analyses, sync] = await Promise.all([
     Promise.all(OPPORTUNITY_TYPES.map(countByStatus)),
     Opportunity.countDocuments({ status: 'open', closeDate: { $lt: today } }),
-    Opportunity.countDocuments({
-      status: { $in: ACTIVE_STATUSES },
-      embeddedAt: { $gte: new Date(0) },
-    }),
     OpportunityAnalysis.estimatedDocumentCount(),
     getSyncStatus(),
   ])
 
   const types = OPPORTUNITY_TYPES.map((type, i) => ({ type, ...byType[i] }))
   const active = types.reduce((sum, row) => sum + row.open + row.forecasted, 0)
+  const embedded = types.reduce((sum, row) => sum + row.embedded, 0)
   return {
     opportunities: {
       types,

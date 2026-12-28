@@ -1,3 +1,4 @@
+import path from 'node:path'
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
@@ -8,6 +9,31 @@ import { errorHandler } from './middleware/errorHandler.js'
 import { notFound } from './middleware/notFound.js'
 import { requestLogger } from './middleware/requestLogger.js'
 import routes from './routes/index.js'
+
+/**
+ * Serves the built web app, so the site and its API share one origin and the session cookie needs
+ * no cross-site settings. File names under assets/ change with every build and can be cached for
+ * good; index.html is always revalidated so a deployment reaches open tabs on their next load.
+ */
+function serveClient(app, dist) {
+  app.use(
+    express.static(dist, {
+      index: false,
+      setHeaders(res, file) {
+        const immutable = file.includes(`${path.sep}assets${path.sep}`)
+        res.setHeader(
+          'Cache-Control',
+          immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+        )
+      },
+    }),
+  )
+  // Every other page path belongs to the client-side router; unknown API paths still get JSON 404s.
+  app.get(/^\/(?!api(?:\/|$)).*/, (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache')
+    res.sendFile(path.join(dist, 'index.html'))
+  })
+}
 
 export function createApp() {
   const app = express()
@@ -34,6 +60,7 @@ export function createApp() {
   )
 
   app.use('/api', routes)
+  if (env.CLIENT_DIST_DIR) serveClient(app, path.resolve(env.CLIENT_DIST_DIR))
 
   app.use(notFound)
   app.use(errorHandler)

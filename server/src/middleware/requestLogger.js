@@ -18,5 +18,6 @@ export const requestLogger = pinoHttp({
     if (res.statusCode >= 400) return 'warn'
     return 'info'
   },
-  autoLogging: { ignore: (req) => req.url === '/api/health' },
+  // Health checks and the web app's static files would drown out API requests.
+  autoLogging: { ignore: (req) => req.url === '/api/health' || !req.url.startsWith('/api') },
 })

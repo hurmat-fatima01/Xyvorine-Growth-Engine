@@ -15,9 +15,8 @@ import {
   BUSINESS_SIZES,
   CERTIFICATION_SUGGESTIONS,
   INTEREST_SUGGESTIONS,
-  emptyProfile,
-  profileSchema,
-} from '../lib/validation.js'
+} from '../lib/profileOptions.js'
+import { emptyProfile, profileSchema } from '../lib/validation.js'
 
 function toFormValues(profile) {
   if (!profile) return emptyProfile

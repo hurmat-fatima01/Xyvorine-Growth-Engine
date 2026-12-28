@@ -1,9 +1,6 @@
 import { logger } from '../lib/logger.js'
 import { SyncRun } from '../models/SyncRun.js'
-import {
-  embedPendingOpportunities,
-  refreshRelevanceBaseline,
-} from '../services/embedding.service.js'
+import { embedPendingOpportunities, warmRelevanceBaseline } from '../services/embedding.service.js'
 import { configuredSources } from '../services/sources/index.js'
 import { lastSuccessfulRun, runSync } from '../services/sync.service.js'
 
@@ -52,7 +49,7 @@ async function syncDueSources() {
       logger.error({ err }, 'Updating opportunity embeddings failed'),
     )
     // Loaded here so the first profile search after a restart does not wait for it.
-    await refreshRelevanceBaseline().catch((err) =>
+    await warmRelevanceBaseline().catch((err) =>
       logger.warn({ err }, 'Could not load the relevance baseline'),
     )
   }

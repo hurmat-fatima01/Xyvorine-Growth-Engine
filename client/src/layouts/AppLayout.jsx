@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router'
+import { Link, NavLink, Outlet, useNavigate, useNavigation } from 'react-router'
 import { useAuth } from '../auth/useAuth.js'
 import { cn } from '../lib/cn.js'
 
@@ -25,6 +25,7 @@ function navClass({ isActive }) {
 export default function AppLayout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const { state: navigationState } = useNavigation()
   const [menuOpen, setMenuOpen] = useState(false)
   const links = user.role === 'admin' ? [...navigation, adminNavigation] : navigation
 
@@ -35,6 +36,13 @@ export default function AppLayout() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      {navigationState === 'loading' && (
+        <div
+          role="progressbar"
+          aria-label="Loading page"
+          className="fixed inset-x-0 top-0 z-50 h-0.5 animate-pulse bg-brand-600"
+        />
+      )}
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-8">

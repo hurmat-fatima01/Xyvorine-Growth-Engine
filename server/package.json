@@ -16,7 +16,8 @@
     "set-role": "node --env-file-if-exists=.env scripts/set-role.js",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "db:indexes": "node --env-file-if-exists=.env scripts/create-indexes.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

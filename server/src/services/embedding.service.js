@@ -4,6 +4,7 @@ import { AppError } from '../lib/AppError.js'
 import { logger } from '../lib/logger.js'
 import { BusinessProfile } from '../models/BusinessProfile.js'
 import { OPPORTUNITY_TYPES, Opportunity } from '../models/Opportunity.js'
+import { RelevanceBaseline } from '../models/RelevanceBaseline.js'
 import { aiService } from './aiService.js'
 import { recordAiUsage } from './aiUsage.service.js'
 
@@ -129,7 +130,7 @@ let baselineLoading = null
 
 async function sampleEmbeddings(type) {
   // Random ids then a fetch by id: $sample after a filter makes Atlas scan the whole collection.
-  const ids = await Opportunity.find({ ...ACTIVE, type })
+  const ids = await Opportunity.find({ type, ...ACTIVE, embeddedAt: { $gte: new Date(0) } })
     .select('_id')
     .lean()
   const count = Math.min(BASELINE_SAMPLE_SIZE, ids.length)
@@ -146,16 +147,64 @@ async function sampleEmbeddings(type) {
   return rows.map((row) => row.embedding)
 }
 
-/** Reloads the baseline samples. Concurrent callers share one load. */
+function packVectors(vectors) {
+  const dimensions = vectors[0]?.length ?? 0
+  const packed = new Float32Array(vectors.length * dimensions)
+  vectors.forEach((vector, i) => packed.set(vector, i * dimensions))
+  return { dimensions, buffer: Buffer.from(packed.buffer) }
+}
+
+function unpackVectors(binary, dimensions, count) {
+  const bytes = Buffer.from(binary.buffer ?? binary)
+  // Copied so the floats start on a 4-byte boundary.
+  const floats = new Float32Array(new Uint8Array(bytes).buffer)
+  return Array.from({ length: count }, (_, i) =>
+    floats.subarray(i * dimensions, (i + 1) * dimensions),
+  )
+}
+
+async function storeBaseline(entries) {
+  const sampledAt = new Date()
+  await RelevanceBaseline.bulkWrite(
+    entries
+      .filter(([, vectors]) => vectors.length)
+      .map(([type, vectors]) => {
+        const { dimensions, buffer } = packVectors(vectors)
+        return {
+          updateOne: {
+            filter: { type },
+            update: { $set: { dimensions, count: vectors.length, vectors: buffer, sampledAt } },
+            upsert: true,
+          },
+        }
+      }),
+  )
+}
+
+async function loadStoredBaseline() {
+  const docs = await RelevanceBaseline.find().lean()
+  if (!docs.length) return null
+  return {
+    samples: Object.fromEntries(
+      docs.map((doc) => [doc.type, unpackVectors(doc.vectors, doc.dimensions, doc.count)]),
+    ),
+    loadedAt: Math.min(...docs.map((doc) => doc.sampledAt.getTime())),
+  }
+}
+
+/** Takes fresh baseline samples and stores them. Concurrent callers share one run. */
 export function refreshRelevanceBaseline() {
   baselineLoading ??= Promise.all(
     OPPORTUNITY_TYPES.map(async (type) => [type, await sampleEmbeddings(type)]),
   )
-    .then((entries) => {
+    .then(async (entries) => {
       baseline = { samples: Object.fromEntries(entries), loadedAt: Date.now() }
+      await storeBaseline(entries).catch((err) =>
+        logger.warn({ err }, 'Could not store the relevance baseline'),
+      )
       logger.info(
         Object.fromEntries(entries.map(([type, vectors]) => [type, vectors.length])),
-        'Relevance baseline loaded',
+        'Relevance baseline sampled',
       )
       return baseline.samples
     })
@@ -165,8 +214,27 @@ export function refreshRelevanceBaseline() {
   return baselineLoading
 }
 
+let restoring = null
+
+/** First use after a restart: the stored samples if there are any, otherwise a fresh sample. */
+function restoreBaseline() {
+  restoring ??= loadStoredBaseline()
+    .catch((err) => {
+      logger.warn({ err }, 'Could not read the stored relevance baseline')
+      return null
+    })
+    .then((stored) => {
+      if (stored && !baseline.samples) baseline = stored
+      return baseline.samples ?? refreshRelevanceBaseline()
+    })
+    .finally(() => {
+      restoring = null
+    })
+  return restoring
+}
+
 async function baselineSamples() {
-  if (!baseline.samples) return refreshRelevanceBaseline()
+  if (!baseline.samples) await restoreBaseline()
   const complete = Object.values(baseline.samples).every(
     (vectors) => vectors.length >= BASELINE_MIN_SAMPLE,
   )
@@ -178,6 +246,11 @@ async function baselineSamples() {
     )
   }
   return baseline.samples
+}
+
+/** Loads the baseline before it is first needed, sampling again only if it is out of date. */
+export async function warmRelevanceBaseline() {
+  await baselineSamples()
 }
 
 function cosineSimilarity(a, b) {
@@ -201,7 +274,8 @@ export async function relevanceScale(vector) {
   const samples = await baselineSamples()
   const stats = {}
   for (const [type, vectors] of Object.entries(samples)) {
-    if (vectors.length < BASELINE_MIN_SAMPLE) continue
+    // Samples from a different embedding size (after a model change) cannot be compared.
+    if (vectors.length < BASELINE_MIN_SAMPLE || vectors[0].length !== vector.length) continue
     const scores = vectors.map((other) => cosineSimilarity(vector, other))
     const mean = scores.reduce((sum, score) => sum + score, 0) / scores.length
     const variance = scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / scores.length

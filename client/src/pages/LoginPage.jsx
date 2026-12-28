@@ -10,7 +10,7 @@ import { TextField } from '../components/ui/Field.jsx'
 import { loginSchema } from '../lib/validation.js'
 
 export default function LoginPage() {
-  const { login } = useAuth()
+  const { login, notice } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [formError, setFormError] = useState('')
@@ -25,7 +25,10 @@ export default function LoginPage() {
     setFormError('')
     try {
       await login(values)
-      navigate(location.state?.from?.pathname ?? '/dashboard', { replace: true })
+      const from = location.state?.from
+      navigate(from ? `${from.pathname}${from.search}${from.hash}` : '/dashboard', {
+        replace: true,
+      })
     } catch (error) {
       setFormError(error.message)
     }
@@ -44,7 +47,7 @@ export default function LoginPage() {
       }
     >
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
-        {formError && <Alert tone="error">{formError}</Alert>}
+        {formError ? <Alert tone="error">{formError}</Alert> : notice && <Alert>{notice}</Alert>}
         <TextField
           id="email"
           label="Email"

@@ -1,4 +1,4 @@
-import { BUSINESS_SIZES } from '../../lib/validation.js'
+import { BUSINESS_SIZES } from '../../lib/profileOptions.js'
 import Card from '../ui/Card.jsx'
 import SectionLink from './SectionLink.jsx'
 

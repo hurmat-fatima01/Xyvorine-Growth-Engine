@@ -118,7 +118,7 @@ How matching works:
 
 1. Every open and forecasted listing is embedded with `gemini-embedding-001` (title, agency, categories, NAICS, set-aside, eligible applicants, description and eligibility). The scheduler embeds new and changed listings after each sync; the vectors live on the `opportunities` documents with an Atlas Vector Search index (`opportunity_embeddings`, created automatically).
 2. The business profile is embedded the same way, and vector search returns the closest listings.
-3. Similarity is converted to a relevance score: how far the listing stands above the profile's similarity to a random sample of listings of the same type. Grants and contracts are compared separately because their texts are written very differently, and each type has its own thresholds for Strong and Possible.
+3. Similarity is converted to a relevance score: how far the listing stands above the profile's similarity to a random sample of listings of the same type. Grants and contracts are compared separately because their texts are written very differently, and each type has its own thresholds for Strong and Possible. The sample is stored in the `relevancebaselines` collection, loaded when the API starts and re-sampled in the background every six hours, so ranking is available soon after a restart.
 4. Rule checks adjust the level and explain it: matching NAICS codes, small business and socioeconomic set-asides against the profile's certifications, grant applicant types, and place of performance. A listing restricted to a program the business does not hold, or a grant not open to businesses, is always Weak.
 
 When embeddings are unavailable, matching falls back to keyword search on the profile's terms with the same rule checks.
@@ -171,13 +171,51 @@ Role changes, enabling or disabling accounts and manual syncs are recorded with 
 
 ```bash
 npm run lint                              # client and server
-npm test                                  # server tests (uses the xyvorine_test database)
+npm test                                  # server and client tests
 cd ai-service && .venv/Scripts/pytest     # AI service tests
 cd ai-service && .venv/Scripts/ruff check .
 ```
+
+Server tests use the `xyvorine_test` database on the cluster in `MONGODB_URI`; without a database configured, the suites that need one are skipped. Client tests run with Vitest in jsdom (`npm run test:watch --prefix client` while developing).
+
+The CI workflow (`.github/workflows/ci.yml`) runs lint, formatting checks and tests for all three projects and builds the client. Database-backed server tests run in CI when the repository has a `TEST_MONGODB_URI` secret pointing at a test database.
+
+## Deployment
+
+Production runs as two containers:
+
+| Image                   | Contents                                                    | Port |
+| ----------------------- | ----------------------------------------------------------- | ---- |
+| `Dockerfile`            | Express API, also serving the built web app from one origin | 5050 |
+| `ai-service/Dockerfile` | AI service; keep it private, reachable only from the API    | 8000 |
+
+Serving the web app from the API keeps the session cookie first-party, so `COOKIE_SAME_SITE=lax` works and no CORS setup is needed. Fingerprinted files under `/assets` are cached for a year; `index.html` is revalidated on every load, so a deployment reaches open tabs the next time they navigate. A tab still holding an old page that tries to load a page bundle removed by a deployment is offered a reload.
+
+To try the production images locally with the existing `.env` files:
+
+```bash
+docker compose up --build     # then open http://localhost:5050
+```
+
+On a hosting platform:
+
+1. Host both containers in the same region as the Atlas cluster. Every page makes several database round trips, and loading the matching baseline reads about 1.5 MB, so distance to the database dominates response times.
+2. Set the variables from `server/.env.example` and `ai-service/.env.example` in the platform's secret settings, with `NODE_ENV=production`, `ENVIRONMENT=production`, `CLIENT_ORIGIN` set to the public URL and `AI_SERVICE_URL` set to the AI service's private address. The image sets `CLIENT_DIST_DIR`.
+3. Serve over HTTPS. In production the session cookie is `Secure`, and the API trusts one reverse proxy (the platform's load balancer) for client addresses used in rate limiting.
+4. Run only one API instance while the sync scheduler is enabled; the scheduler runs in-process. To scale out, set `SYNC_ENABLED=false` on all but one instance.
+5. Indexes are not built automatically in production. Create them on the first deployment and after releases that change them:
+
+   ```bash
+   npm run db:indexes --prefix server       # or in the container: npm run db:indexes
+   ```
+
+6. Point the platform's health check at `/api/health` (liveness) and use `/api/health/ready` to confirm the database and AI service are reachable.
+
+If the web app is hosted separately from the API, build it with `VITE_API_BASE_URL` set to the API's URL, set `CLIENT_ORIGIN` to the web app's URL and `COOKIE_SAME_SITE=none`.
 
 ## API conventions
 
 - Successful responses: `{ "data": ... }`
 - Errors: `{ "error": { "code", "message", "details?", "requestId" } }`
 - Every response carries an `X-Request-Id` header. The API forwards it to the AI service so a request can be traced across both services.
+- A `401` from any endpoint other than `/api/auth/*` means the session has ended (expired, signed out elsewhere or account disabled); the web app returns to the sign-in page and back to the same page afterwards.

@@ -1,0 +1,23 @@
+# Runs the production images locally: docker compose up --build, then open http://localhost:5050.
+# Settings come from the same .env files used in development; the lines below override what differs.
+services:
+  web:
+    build: .
+    env_file: server/.env
+    environment:
+      NODE_ENV: production
+      CLIENT_ORIGIN: http://localhost:5050
+      AI_SERVICE_URL: http://ai-service:8000
+    ports:
+      - "5050:5050"
+    depends_on:
+      - ai-service
+    restart: unless-stopped
+
+  # Reachable only from the web container; it is never published to the host.
+  ai-service:
+    build: ./ai-service
+    env_file: ai-service/.env
+    environment:
+      ENVIRONMENT: production
+    restart: unless-stopped

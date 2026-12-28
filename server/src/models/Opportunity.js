@@ -76,13 +76,13 @@ const opportunitySchema = new mongoose.Schema(
 
 opportunitySchema.index({ source: 1, sourceId: 1 }, { unique: true })
 opportunitySchema.index({ status: 1, closeDate: 1 })
-opportunitySchema.index({ type: 1, status: 1 })
+// Covers the relevance baseline's id sampling and the admin embedding counts, so neither has to
+// read full documents (each carries a large embedding).
+opportunitySchema.index({ type: 1, status: 1, embeddedAt: 1, _id: 1 })
 opportunitySchema.index({ postedDate: -1 })
 opportunitySchema.index({ naicsCodes: 1 })
 opportunitySchema.index({ agency: 1 })
 opportunitySchema.index({ source: 1, detailsFetchedAt: 1 })
-// Lets the admin data view count embedded listings from the index alone.
-opportunitySchema.index({ status: 1, embeddedAt: 1 })
 opportunitySchema.index(
   {
     title: 'text',
