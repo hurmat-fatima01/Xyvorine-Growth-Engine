@@ -1,0 +1,18 @@
+{
+  "name": "xyvorine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install:all": "npm install && npm install --prefix client && npm install --prefix server",
+    "dev": "concurrently -k -n web,api,ai -c cyan,green,magenta \"npm:dev:client\" \"npm:dev:server\" \"npm:dev:ai\"",
+    "dev:client": "npm run dev --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "dev:ai": "node scripts/run-ai-service.mjs",
+    "lint": "npm run lint --prefix client && npm run lint --prefix server",
+    "test": "npm test --prefix server"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
