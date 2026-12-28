@@ -19,6 +19,12 @@ export function RequireAuth() {
   return <Outlet />
 }
 
+export function RequireAdmin() {
+  const { user } = useAuth()
+  if (user?.role !== 'admin') return <Navigate to="/dashboard" replace />
+  return <Outlet />
+}
+
 export function GuestOnly() {
   const { user, status } = useAuth()
 

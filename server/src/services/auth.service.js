@@ -20,6 +20,8 @@ export async function authenticateUser({ email, password }) {
   const valid = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH)
 
   if (!user || !valid) throw AppError.unauthorized('Invalid email or password')
+  // Checked after the password so the response does not reveal which accounts exist.
+  if (user.disabledAt) throw AppError.forbidden('This account has been disabled.')
 
   user.lastLoginAt = new Date()
   await user.save()

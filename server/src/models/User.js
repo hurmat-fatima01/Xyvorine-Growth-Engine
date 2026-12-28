@@ -18,10 +18,13 @@ const userSchema = new mongoose.Schema(
     role: { type: String, enum: USER_ROLES, default: 'user', index: true },
     passwordChangedAt: { type: Date },
     lastLoginAt: { type: Date },
+    // Set by an administrator; a disabled account cannot sign in and its sessions stop working.
+    disabledAt: { type: Date },
   },
   { timestamps: true },
 )
 
+userSchema.index({ createdAt: -1 })
 userSchema.plugin(toJSONPlugin, { hide: ['passwordHash', 'passwordChangedAt'] })
 
 export const User = mongoose.model('User', userSchema)

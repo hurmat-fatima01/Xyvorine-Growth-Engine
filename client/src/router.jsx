@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router'
-import { GuestOnly, RequireAuth } from './auth/routes.jsx'
+import { GuestOnly, RequireAdmin, RequireAuth } from './auth/routes.jsx'
+import Spinner from './components/ui/Spinner.jsx'
 import AppLayout from './layouts/AppLayout.jsx'
 import RootLayout from './layouts/RootLayout.jsx'
 import AccountPage from './pages/AccountPage.jsx'
@@ -12,6 +13,15 @@ import OpportunityDetailPage from './pages/OpportunityDetailPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
 import SavedPage from './pages/SavedPage.jsx'
+
+// Loads a route's component on demand, keeping it out of the main bundle.
+const lazyPage = (load) => async () => ({ Component: (await load()).default })
+
+const pageFallback = (
+  <div className="flex justify-center py-16">
+    <Spinner className="size-6 text-brand-600" />
+  </div>
+)
 
 export const router = createBrowserRouter([
   {
@@ -40,6 +50,35 @@ export const router = createBrowserRouter([
           { path: 'saved', element: <SavedPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'account', element: <AccountPage /> },
+          {
+            path: 'admin',
+            element: <RequireAdmin />,
+            hydrateFallbackElement: pageFallback,
+            children: [
+              {
+                lazy: lazyPage(() => import('./layouts/AdminLayout.jsx')),
+                children: [
+                  {
+                    index: true,
+                    lazy: lazyPage(() => import('./pages/admin/AdminOverviewPage.jsx')),
+                  },
+                  {
+                    path: 'users',
+                    lazy: lazyPage(() => import('./pages/admin/AdminUsersPage.jsx')),
+                  },
+                  {
+                    path: 'ai-usage',
+                    lazy: lazyPage(() => import('./pages/admin/AdminAiUsagePage.jsx')),
+                  },
+                  { path: 'data', lazy: lazyPage(() => import('./pages/admin/AdminDataPage.jsx')) },
+                  {
+                    path: 'errors',
+                    lazy: lazyPage(() => import('./pages/admin/AdminErrorsPage.jsx')),
+                  },
+                ],
+              },
+            ],
+          },
         ],
       },
     ],

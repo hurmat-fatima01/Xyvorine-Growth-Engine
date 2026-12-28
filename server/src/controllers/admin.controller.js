@@ -1,35 +1,44 @@
-import { env } from '../config/env.js'
 import { AppError } from '../lib/AppError.js'
 import { logger } from '../lib/logger.js'
-import { getApiUsage } from '../models/ExternalApiUsage.js'
-import { SyncRun } from '../models/SyncRun.js'
+import * as adminService from '../services/admin.service.js'
 import { sources } from '../services/sources/index.js'
 import { runSync } from '../services/sync.service.js'
 
-export async function syncStatus(req, res) {
-  const [runs, samRequestsToday] = await Promise.all([
-    SyncRun.find().sort({ startedAt: -1 }).limit(25),
-    getApiUsage('sam_gov'),
-  ])
-  res.json({
-    data: {
-      sources: Object.values(sources).map((source) => ({
-        key: source.key,
-        label: source.label,
-        configured: source.isConfigured(),
-        intervalHours: source.intervalHours,
-      })),
-      quotas: { samGov: { used: samRequestsToday, limit: env.SAM_DAILY_REQUEST_LIMIT } },
-      runs,
-    },
-  })
+export async function overview(req, res) {
+  res.json({ data: await adminService.getOverview(req.valid.query.days) })
 }
 
-export function triggerSync(req, res) {
+export async function aiUsage(req, res) {
+  res.json({ data: await adminService.getAiUsage(req.valid.query.days) })
+}
+
+export async function listUsers(req, res) {
+  res.json({ data: await adminService.listUsers(req.valid.query) })
+}
+
+export async function updateUser(req, res) {
+  const user = await adminService.updateUser(req.user, req.valid.params.userId, req.body)
+  res.json({ data: { user } })
+}
+
+export async function data(req, res) {
+  res.json({ data: await adminService.getDataStatus() })
+}
+
+export async function errors(req, res) {
+  res.json({ data: await adminService.getErrors(req.valid.query) })
+}
+
+export async function syncStatus(req, res) {
+  res.json({ data: await adminService.getSyncStatus() })
+}
+
+export async function triggerSync(req, res) {
   const { source } = req.valid.params
   if (!sources[source].isConfigured()) {
     throw AppError.badRequest(`${sources[source].label} is not configured`)
   }
+  await adminService.recordSyncStarted(req.user, source)
   // Syncs can take minutes, so respond immediately and let the run record report progress.
   runSync(source, { trigger: 'manual' }).catch((err) =>
     logger.error({ err, source }, 'Manual sync failed to start'),

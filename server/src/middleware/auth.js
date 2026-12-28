@@ -15,6 +15,7 @@ export async function requireAuth(req, res, next) {
 
   const user = await User.findById(payload.sub).select('+passwordChangedAt')
   if (!user) throw AppError.unauthorized()
+  if (user.disabledAt) throw AppError.unauthorized('This account has been disabled.')
 
   // Sessions issued before a password change are no longer valid.
   if (user.passwordChangedAt && payload.iat * 1000 < user.passwordChangedAt.getTime() - 1000) {

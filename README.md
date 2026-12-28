@@ -155,6 +155,18 @@ The **dashboard** shows:
 
 The summary comes from `GET /api/dashboard`; recommendations come from `GET /api/dashboard/recommendations` so a slow ranking never holds up the rest of the page.
 
+## Administration
+
+Admins see an **Admin** link in the navigation (grant the role with `npm run set-role`, above). The admin area has five views:
+
+- **Overview**: users (new and signed in during the period), AI requests and tokens, errors, AI requests per day, platform activity (searches, saves, completed tasks) and a feed of sign-ups, admin actions and sync runs.
+- **Users**: search and filter users, with each user's business, saved listings and AI requests over the last 30 days. Admins can grant or remove admin access and disable or enable accounts. A disabled account is signed out immediately and cannot sign in. Admins cannot change their own account, so the platform always keeps at least one admin.
+- **AI usage**: requests, failures, tokens and average time by operation and model, tokens per day and the heaviest users. Token counts are those Gemini reports; the embeddings API reports calls but not tokens. Costs are not estimated because they depend on the API key's pricing tier.
+- **Data and sync**: listing counts by type and status, embedding coverage, cached analyses, sync sources with a **Run sync now** button, today's SAM.gov request quota and recent sync runs.
+- **Errors**: server errors (5xx responses, kept for 30 days with their request ID and stack trace), failed AI requests and failed syncs.
+
+Role changes, enabling or disabling accounts and manual syncs are recorded with the admin who made them and appear in the overview's activity feed.
+
 ## Quality checks
 
 ```bash

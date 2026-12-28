@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { ZodError } from 'zod'
 import { AppError } from '../lib/AppError.js'
+import { recordRequestError } from '../services/errorLog.service.js'
 
 function normalize(err) {
   if (err instanceof AppError) return err
@@ -47,6 +48,7 @@ export function errorHandler(err, req, res, _next) {
   }
 
   const error = appError ?? new AppError(500, 'INTERNAL_ERROR', 'An unexpected error occurred')
+  if (error.statusCode >= 500) recordRequestError(req, error, err)
 
   res.status(error.statusCode).json({
     error: {

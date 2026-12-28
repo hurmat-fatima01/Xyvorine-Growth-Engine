@@ -81,6 +81,8 @@ opportunitySchema.index({ postedDate: -1 })
 opportunitySchema.index({ naicsCodes: 1 })
 opportunitySchema.index({ agency: 1 })
 opportunitySchema.index({ source: 1, detailsFetchedAt: 1 })
+// Lets the admin data view count embedded listings from the index alone.
+opportunitySchema.index({ status: 1, embeddedAt: 1 })
 opportunitySchema.index(
   {
     title: 'text',

@@ -11,6 +11,8 @@ const navigation = [
   { to: '/account', label: 'Account' },
 ]
 
+const adminNavigation = { to: '/admin', label: 'Admin' }
+
 function navClass({ isActive }) {
   return cn(
     'rounded-md px-3 py-2 text-sm font-medium',
@@ -24,6 +26,7 @@ export default function AppLayout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
+  const links = user.role === 'admin' ? [...navigation, adminNavigation] : navigation
 
   async function handleLogout() {
     await logout()
@@ -39,7 +42,7 @@ export default function AppLayout() {
               Xyvorine <span className="text-brand-600">Growth Engine</span>
             </Link>
             <nav className="hidden items-center gap-1 md:flex">
-              {navigation.map((item) => (
+              {links.map((item) => (
                 <NavLink key={item.to} to={item.to} className={navClass}>
                   {item.label}
                 </NavLink>
@@ -83,7 +86,7 @@ export default function AppLayout() {
 
         {menuOpen && (
           <nav id="mobile-menu" className="space-y-1 border-t border-slate-200 px-4 py-3 md:hidden">
-            {navigation.map((item) => (
+            {links.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
