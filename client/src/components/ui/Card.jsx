@@ -1,8 +1,11 @@
 import { cn } from '../../lib/cn.js'
 
-export default function Card({ title, description, actions, className, children }) {
+export default function Card({ id, title, description, actions, className, children }) {
   return (
-    <section className={cn('rounded-lg bg-white shadow-xs ring-1 ring-slate-200', className)}>
+    <section
+      id={id}
+      className={cn('rounded-lg bg-white shadow-xs ring-1 ring-slate-200', className)}
+    >
       {(title || actions) && (
         <header className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4">
           <div>

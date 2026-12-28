@@ -1,10 +1,11 @@
+import mongoose from 'mongoose'
 import { AppError } from '../lib/AppError.js'
 import { DAY_MS, startOfTodayUtc } from '../lib/dates.js'
 import { ActionPlan } from '../models/ActionPlan.js'
 import { BusinessProfile } from '../models/BusinessProfile.js'
 import { Task } from '../models/Task.js'
 import { aiService } from './aiService.js'
-import { getOpportunity } from './opportunity.service.js'
+import { FAR_FUTURE, getOpportunity } from './opportunity.service.js'
 import { toAiOpportunity, toAiProfile, tracked } from './opportunityAi.service.js'
 
 const PLAN_TIMEOUT_MS = 240_000
@@ -128,6 +129,58 @@ export async function generatePlan(userId, opportunityId, { requestId }) {
   } finally {
     inFlight.delete(key)
   }
+}
+
+/**
+ * Progress of the user's plans for the given opportunities, keyed by opportunity id: task counts
+ * and the next unfinished task, soonest due first.
+ */
+export async function planSummaries(userId, opportunityIds) {
+  if (!opportunityIds.length) return new Map()
+  const user = new mongoose.Types.ObjectId(String(userId))
+  const ids = opportunityIds.map((id) => new mongoose.Types.ObjectId(String(id)))
+  const [plans, progress] = await Promise.all([
+    ActionPlan.find({ user, opportunity: { $in: ids } })
+      .select({ opportunity: 1, updatedAt: 1 })
+      .lean(),
+    Task.aggregate([
+      { $match: { user, opportunity: { $in: ids } } },
+      {
+        $addFields: {
+          done: { $cond: [{ $ifNull: ['$completedAt', false] }, 1, 0] },
+          dueSort: { $ifNull: ['$dueDate', FAR_FUTURE] },
+        },
+      },
+      { $sort: { done: 1, dueSort: 1, position: 1, _id: 1 } },
+      {
+        $group: {
+          _id: '$opportunity',
+          total: { $sum: 1 },
+          completed: { $sum: '$done' },
+          first: { $first: { id: { $toString: '$_id' }, title: '$title', dueDate: '$dueDate' } },
+        },
+      },
+    ]),
+  ])
+
+  const byOpportunity = new Map(progress.map((row) => [String(row._id), row]))
+  return new Map(
+    plans.map((plan) => {
+      const row = byOpportunity.get(String(plan.opportunity))
+      const total = row?.total ?? 0
+      const completed = row?.completed ?? 0
+      return [
+        String(plan.opportunity),
+        {
+          id: String(plan._id),
+          total,
+          completed,
+          next: completed < total ? { ...row.first, dueDate: row.first.dueDate ?? null } : null,
+          updatedAt: plan.updatedAt,
+        },
+      ]
+    }),
+  )
 }
 
 export async function deletePlan(userId, opportunityId) {

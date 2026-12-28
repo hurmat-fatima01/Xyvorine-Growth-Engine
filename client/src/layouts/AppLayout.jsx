@@ -6,6 +6,7 @@ import { cn } from '../lib/cn.js'
 const navigation = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/opportunities', label: 'Opportunities' },
+  { to: '/saved', label: 'Saved' },
   { to: '/profile', label: 'Business profile' },
   { to: '/account', label: 'Account' },
 ]

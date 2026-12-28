@@ -27,6 +27,28 @@ export async function getFit(userId, opportunityId) {
   return present(record, profile)
 }
 
+/** Fit level per opportunity id for the given opportunities, marked stale after profile edits. */
+export async function fitSummaries(userId, opportunityIds) {
+  if (!opportunityIds.length) return new Map()
+  const [records, profile] = await Promise.all([
+    OpportunityFit.find({ user: userId, opportunity: { $in: opportunityIds } })
+      .select({ opportunity: 1, level: 1, profileHash: 1, generatedAt: 1 })
+      .lean(),
+    BusinessProfile.findOne({ user: userId }),
+  ])
+  const digest = profile && profileHash(profile)
+  return new Map(
+    records.map((record) => [
+      String(record.opportunity),
+      {
+        level: record.level,
+        generatedAt: record.generatedAt,
+        stale: record.profileHash !== digest,
+      },
+    ]),
+  )
+}
+
 const inFlight = new Map()
 
 export async function assessFit(userId, opportunityId, { requestId, refresh = false }) {

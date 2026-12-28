@@ -10,7 +10,7 @@ import { hybridIds, rankForProfile } from './matching.service.js'
 import { sources } from './sources/index.js'
 import { enrichOpportunity } from './sync.service.js'
 
-const FAR_FUTURE = new Date('9999-12-31T00:00:00Z')
+export const FAR_FUTURE = new Date('9999-12-31T00:00:00Z')
 const SNIPPET_LENGTH = 280
 const DETAIL_FETCH_TIMEOUT_MS = 8_000
 
@@ -35,6 +35,24 @@ function statusFilter(status) {
           { status: 'open', closeDate: null },
         ],
       }
+  }
+}
+
+/** Aggregation form of the "closed" filter, for listings joined under `prefix` (e.g. "opportunity."). */
+export function isClosedExpression(prefix = '') {
+  const status = `$${prefix}status`
+  const closeDate = `$${prefix}closeDate`
+  return {
+    $or: [
+      { $eq: [status, 'closed'] },
+      {
+        $and: [
+          { $eq: [status, 'open'] },
+          { $eq: [{ $type: closeDate }, 'date'] },
+          { $lt: [closeDate, startOfTodayUtc()] },
+        ],
+      },
+    ],
   }
 }
 
@@ -70,7 +88,7 @@ function filterMatch(filters) {
   return clauses.length === 1 ? clauses[0] : { $and: clauses }
 }
 
-const LIST_PROJECTION = {
+export const LIST_PROJECTION = {
   _id: 0,
   id: { $toString: '$_id' },
   source: 1,
@@ -153,12 +171,40 @@ function sortInMemory(items, sort) {
   return items
 }
 
+/**
+ * SAM.gov posts a new notice each time a solicitation is reissued or moves to its next stage, so
+ * one solicitation number can appear several times. Profile matches show only the latest notice,
+ * ranked as highly as its best-ranked version.
+ */
+export function latestNotices(ranked) {
+  const groups = new Map()
+  const result = []
+  for (const entry of ranked) {
+    const { source, number, postedDate } = entry.item
+    if (!number) {
+      result.push(entry)
+      continue
+    }
+    const key = `${source}:${number}`
+    const group = groups.get(key)
+    if (!group) {
+      const first = { ...entry }
+      groups.set(key, first)
+      result.push(first)
+      continue
+    }
+    group.rank = Math.max(group.rank, entry.rank)
+    if (new Date(postedDate ?? 0) > new Date(group.item.postedDate ?? 0)) group.item = entry.item
+  }
+  return result
+}
+
 async function profilePage(filters, userId) {
   const profile = await BusinessProfile.findOne({ user: userId }).lean()
   if (!profile) throw AppError.badRequest('Create a business profile to search by your business')
   const sort = filters.sort ?? 'relevance'
 
-  const { method, ranked } = await rankForProfile(profile, {
+  const { method, ranked: candidates } = await rankForProfile(profile, {
     match: filterMatch(filters),
     type: filters.type,
     query: filters.q,
@@ -175,6 +221,7 @@ async function profilePage(filters, userId) {
     },
   })
 
+  const ranked = latestNotices(candidates)
   const ordered =
     sort === 'relevance'
       ? ranked.sort((a, b) => b.rank - a.rank).map((entry) => entry.item)
@@ -215,7 +262,7 @@ async function hybridPage(filters, userId) {
   }
 }
 
-export async function searchOpportunities(filters, { userId } = {}) {
+export async function searchOpportunities(filters, { userId, record = true } = {}) {
   let result
   if (filters.forProfile) {
     result = await profilePage(filters, userId)
@@ -228,7 +275,7 @@ export async function searchOpportunities(filters, { userId } = {}) {
     }
   }
 
-  if (userId && filters.page === 1 && (filters.q || filters.forProfile)) {
+  if (record && userId && filters.page === 1 && (filters.q || filters.forProfile)) {
     const { page, limit, ...rest } = filters
     SearchHistory.create({
       user: userId,

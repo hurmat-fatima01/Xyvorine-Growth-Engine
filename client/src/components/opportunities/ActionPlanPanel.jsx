@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { opportunitiesApi, tasksApi } from '../../api/opportunities.js'
 import { cn } from '../../lib/cn.js'
-import { daysUntil, formatDate, formatRelative } from '../../lib/format.js'
+import { formatRelative } from '../../lib/format.js'
 import { sourceMap } from '../../lib/sources.js'
 import Alert from '../ui/Alert.jsx'
 import Badge from '../ui/Badge.jsx'
 import Button from '../ui/Button.jsx'
 import Card from '../ui/Card.jsx'
+import ProgressMeter from '../ui/ProgressMeter.jsx'
 import Spinner from '../ui/Spinner.jsx'
 import { Citations } from './Citations.jsx'
+import DueDate from './DueDate.jsx'
 
 const CATEGORY_LABELS = {
   eligibility: 'Eligibility',
@@ -22,23 +24,6 @@ const inputClass =
   'block w-full rounded-md border-0 bg-white px-3 py-2 text-sm text-slate-900 shadow-xs ring-1 ring-slate-300 ring-inset placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600 focus:ring-inset focus:outline-none'
 
 const toDateInput = (value) => (value ? value.slice(0, 10) : '')
-
-function DueDate({ task }) {
-  if (!task.dueDate) return null
-  const date = formatDate(task.dueDate)
-  if (task.completedAt) return <span className="text-slate-500">Due {date}</span>
-  const days = daysUntil(task.dueDate)
-  if (days < 0) return <span className="font-medium text-red-700">Overdue · {date}</span>
-  if (days === 0) return <span className="font-medium text-amber-800">Due today</span>
-  if (days <= 7) {
-    return (
-      <span className="font-medium text-amber-800">
-        Due {date} · in {days} {days === 1 ? 'day' : 'days'}
-      </span>
-    )
-  }
-  return <span className="text-slate-600">Due {date}</span>
-}
 
 function TaskEditor({ task, onSave, onCancel }) {
   const [title, setTitle] = useState(task.title)
@@ -361,24 +346,7 @@ export default function ActionPlanPanel({ opportunityId }) {
 
       {hasTasks && (
         <>
-          <div className="mb-1 flex items-center gap-3">
-            <div
-              className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"
-              role="progressbar"
-              aria-label="Tasks completed"
-              aria-valuemin={0}
-              aria-valuemax={tasks.length}
-              aria-valuenow={doneCount}
-            >
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
-                style={{ width: `${(doneCount / tasks.length) * 100}%` }}
-              />
-            </div>
-            <span className="text-xs text-slate-600">
-              {doneCount} of {tasks.length} done
-            </span>
-          </div>
+          <ProgressMeter value={doneCount} max={tasks.length} className="mb-1" />
           <ul className="mb-4 divide-y divide-slate-100">
             {tasks.map((task) => (
               <TaskItem

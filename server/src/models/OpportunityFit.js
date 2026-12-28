@@ -19,6 +19,7 @@ const opportunityFitSchema = new mongoose.Schema(
 )
 
 opportunityFitSchema.index({ user: 1, opportunity: 1 }, { unique: true })
+opportunityFitSchema.index({ user: 1, generatedAt: -1 })
 opportunityFitSchema.plugin(toJSONPlugin, { hide: ['profileHash'] })
 
 export const OpportunityFit = mongoose.model('OpportunityFit', opportunityFitSchema)

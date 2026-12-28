@@ -6,7 +6,7 @@ const AI_TIMEOUT_MS = 250_000
 export const opportunitiesApi = {
   search: (params) => api.get('/opportunities', { params }).then((res) => res.data),
   facets: () => api.get('/opportunities/facets').then((res) => res.data),
-  get: (id) => api.get(`/opportunities/${id}`).then((res) => res.data.opportunity),
+  get: (id) => api.get(`/opportunities/${id}`).then((res) => res.data),
   recentSearches: () => api.get('/opportunities/searches/recent').then((res) => res.data.searches),
 
   analysis: (id) => api.get(`/opportunities/${id}/analysis`).then((res) => res.data.analysis),

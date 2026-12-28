@@ -11,6 +11,7 @@ import OpportunitiesPage from './pages/OpportunitiesPage.jsx'
 import OpportunityDetailPage from './pages/OpportunityDetailPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
 import RegisterPage from './pages/RegisterPage.jsx'
+import SavedPage from './pages/SavedPage.jsx'
 
 export const router = createBrowserRouter([
   {
@@ -36,6 +37,7 @@ export const router = createBrowserRouter([
           { path: 'dashboard', element: <DashboardPage /> },
           { path: 'opportunities', element: <OpportunitiesPage /> },
           { path: 'opportunities/:id', element: <OpportunityDetailPage /> },
+          { path: 'saved', element: <SavedPage /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'account', element: <AccountPage /> },
         ],

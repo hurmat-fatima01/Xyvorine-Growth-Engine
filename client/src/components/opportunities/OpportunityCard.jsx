@@ -1,22 +1,39 @@
 import { Link } from 'react-router'
+import { cn } from '../../lib/cn.js'
 import { formatCurrency, formatDate } from '../../lib/format.js'
 import { MatchBadge, MatchReasons } from './MatchBadge.jsx'
 import { DeadlineText, StatusBadge, TypeBadge } from './OpportunityBadges.jsx'
+import SaveButton from './SaveButton.jsx'
 
-export default function OpportunityCard({ opportunity }) {
+export default function OpportunityCard({ opportunity, onSavedChange, className, children }) {
   const { id, title, agency, office, number, closeDate, postedDate, status, type, snippet } =
     opportunity
   const ceiling = formatCurrency(opportunity.award?.ceiling)
   const { match } = opportunity
 
   return (
-    <article className="rounded-lg bg-white p-5 shadow-xs ring-1 ring-slate-200 transition hover:ring-brand-300">
-      <div className="flex flex-wrap items-center gap-2">
-        {match && <MatchBadge level={match.level} />}
-        <TypeBadge type={type} />
-        <StatusBadge status={status} closeDate={closeDate} />
-        {opportunity.setAside && (
-          <span className="text-xs text-slate-500">{opportunity.setAside}</span>
+    <article
+      className={cn(
+        'rounded-lg bg-white p-5 shadow-xs ring-1 ring-slate-200 transition hover:ring-brand-300',
+        className,
+      )}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {match && <MatchBadge level={match.level} />}
+          <TypeBadge type={type} />
+          <StatusBadge status={status} closeDate={closeDate} />
+          {opportunity.setAside && (
+            <span className="text-xs text-slate-500">{opportunity.setAside}</span>
+          )}
+        </div>
+        {opportunity.saved !== undefined && (
+          <SaveButton
+            opportunityId={id}
+            saved={opportunity.saved}
+            onChange={onSavedChange}
+            className="-my-1.5 -mr-1.5"
+          />
         )}
       </div>
 
@@ -63,6 +80,8 @@ export default function OpportunityCard({ opportunity }) {
           </div>
         )}
       </dl>
+
+      {children}
     </article>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { opportunitiesApi } from '../api/opportunities.js'
 import ActionPlanPanel from '../components/opportunities/ActionPlanPanel.jsx'
 import AnalysisPanel from '../components/opportunities/AnalysisPanel.jsx'
@@ -10,6 +10,7 @@ import {
   StatusBadge,
   TypeBadge,
 } from '../components/opportunities/OpportunityBadges.jsx'
+import SaveButton from '../components/opportunities/SaveButton.jsx'
 import Alert from '../components/ui/Alert.jsx'
 import Card from '../components/ui/Card.jsx'
 import Spinner from '../components/ui/Spinner.jsx'
@@ -34,18 +35,25 @@ function TextBlock({ text, empty }) {
 
 export default function OpportunityDetailPage() {
   const { id } = useParams()
-  const [state, setState] = useState({ id: null, opportunity: null, error: null })
+  const { hash } = useLocation()
+  const [state, setState] = useState({ id: null, opportunity: null, saved: false, error: null })
 
   useEffect(() => {
     let active = true
     opportunitiesApi
       .get(id)
-      .then((opportunity) => active && setState({ id, opportunity, error: null }))
-      .catch((error) => active && setState({ id, opportunity: null, error }))
+      .then(({ opportunity, saved }) => active && setState({ id, opportunity, saved, error: null }))
+      .catch((error) => active && setState({ id, opportunity: null, saved: false, error }))
     return () => {
       active = false
     }
   }, [id])
+
+  // Links from the dashboard and saved list point at a section, which exists only once loaded.
+  const loaded = state.id === id && Boolean(state.opportunity)
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+  }, [loaded, hash])
 
   if (state.id !== id) {
     return (
@@ -79,10 +87,13 @@ export default function OpportunityDetailPage() {
       </Link>
 
       <header>
-        <div className="flex flex-wrap items-center gap-2">
-          <TypeBadge type={o.type} />
-          <StatusBadge status={o.status} closeDate={o.closeDate} />
-          {o.noticeType && <span className="text-xs text-slate-500">{o.noticeType}</span>}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <TypeBadge type={o.type} />
+            <StatusBadge status={o.status} closeDate={o.closeDate} />
+            {o.noticeType && <span className="text-xs text-slate-500">{o.noticeType}</span>}
+          </div>
+          <SaveButton opportunityId={o.id} saved={state.saved} showLabel />
         </div>
         <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900">{o.title}</h1>
         <p className="mt-2 text-sm text-slate-600">
@@ -118,10 +129,18 @@ export default function OpportunityDetailPage() {
         </dl>
       </Card>
 
-      <FitPanel key={`fit-${o.id}`} opportunityId={o.id} />
-      <AnalysisPanel key={`analysis-${o.id}`} opportunityId={o.id} />
-      <ActionPlanPanel key={`plan-${o.id}`} opportunityId={o.id} />
-      <AssistantPanel key={`assistant-${o.id}`} opportunityId={o.id} />
+      <div id="fit" className="scroll-mt-6">
+        <FitPanel key={`fit-${o.id}`} opportunityId={o.id} />
+      </div>
+      <div id="analysis" className="scroll-mt-6">
+        <AnalysisPanel key={`analysis-${o.id}`} opportunityId={o.id} />
+      </div>
+      <div id="plan" className="scroll-mt-6">
+        <ActionPlanPanel key={`plan-${o.id}`} opportunityId={o.id} />
+      </div>
+      <div id="assistant" className="scroll-mt-6">
+        <AssistantPanel key={`assistant-${o.id}`} opportunityId={o.id} />
+      </div>
 
       <Card title="Description">
         <TextBlock

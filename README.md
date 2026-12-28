@@ -137,6 +137,24 @@ npm run embed --prefix server            # new and changed listings
 npm run embed --prefix server -- --all   # every listing
 ```
 
+SAM.gov posts a new notice each time a solicitation is reissued or moves to its next stage, so one solicitation number can have several notices. Profile matches and recommendations show only the latest notice for each solicitation number; keyword search lists every notice, as SAM.gov does.
+
+## Saved opportunities and dashboard
+
+The bookmark on any listing saves it. The **Saved** page lists saved listings by deadline (or by date saved), and shows for each one the fit check result, whether an AI analysis exists and the action plan's progress, with links straight to those sections of the opportunity page. Removing a listing from saved keeps its action plan.
+
+The **dashboard** shows:
+
+- Counts of saved listings, action plans, pending tasks and overdue tasks
+- Recommended listings: the closest open matches for the business profile, excluding Weak matches. Ranking is cached per user for ten minutes and recomputed as soon as the profile changes.
+- Saved listings, nearest deadline first
+- Pending tasks across all plans, soonest due first; they can be ticked off from the dashboard. Tasks for listings that have closed are left out.
+- Recently updated action plans with their progress and next task
+- Recent AI analyses: listings the user analyzed, checked for fit, planned or asked the assistant about
+- Recent searches and the business profile summary
+
+The summary comes from `GET /api/dashboard`; recommendations come from `GET /api/dashboard/recommendations` so a slow ranking never holds up the rest of the page.
+
 ## Quality checks
 
 ```bash

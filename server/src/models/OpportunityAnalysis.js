@@ -20,6 +20,8 @@ const opportunityAnalysisSchema = new mongoose.Schema(
   { timestamps: true },
 )
 
+// The dashboard lists analyses each user generated.
+opportunityAnalysisSchema.index({ generatedBy: 1, generatedAt: -1 })
 opportunityAnalysisSchema.plugin(toJSONPlugin, { hide: ['generatedBy'] })
 
 export const OpportunityAnalysis = mongoose.model('OpportunityAnalysis', opportunityAnalysisSchema)
